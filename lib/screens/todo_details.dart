@@ -1,18 +1,42 @@
 import 'package:flutter/material.dart';
+import 'package:todo_with_sqflite/models/todo_model.dart';
+import 'package:todo_with_sqflite/utils/database_helper.dart';
 
 class TodoDetails extends StatefulWidget {
-  String appBarTitle;
-  TodoDetails(this.appBarTitle, {super.key});
+  final String appBarTitle;
+  // If null, we're adding a new todo. If not null, we're editing this one.
+  final TodoModel? todo;
+
+  const TodoDetails(this.appBarTitle, {this.todo, super.key});
 
   @override
   State<TodoDetails> createState() => TodoDetailsState();
 }
 
 class TodoDetailsState extends State<TodoDetails> {
-  static var _priorities = ['High', 'Low'];
+  final databaseHelper = DatabaseHelper();
 
-  var titleController = TextEditingController();
-  var descriptionController = TextEditingController();
+  late TextEditingController titleController;
+  late TextEditingController descriptionController;
+
+  bool get isEditing => widget.todo != null;
+
+  @override
+  void initState() {
+    super.initState();
+    // Pre-fill the fields if we're editing an existing todo.
+    titleController = TextEditingController(text: widget.todo?.title ?? '');
+    descriptionController = TextEditingController(
+      text: widget.todo?.description ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    titleController.dispose();
+    descriptionController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -21,15 +45,13 @@ class TodoDetailsState extends State<TodoDetails> {
         appBar: AppBar(
           backgroundColor: Colors.deepPurple,
           leading: IconButton(
-            onPressed: () {
-              navigatTodoList();
-            },
-            icon: Icon(Icons.arrow_back, color: Colors.white),
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
           ),
           title: Center(
             child: Text(
               widget.appBarTitle,
-              style: TextStyle(
+              style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
               ),
@@ -37,94 +59,70 @@ class TodoDetailsState extends State<TodoDetails> {
           ),
         ),
         body: Padding(
-          padding: EdgeInsetsGeometry.only(top: 15.0, left: 10.0, right: 10.0),
+          padding: const EdgeInsets.only(top: 15.0, left: 10.0, right: 10.0),
           child: ListView(
             children: [
-              ListTile(
-                title: DropdownButton(
-                  dropdownColor: Colors.white,
-                  items: _priorities.map((String dropDownStringItem) {
-                    return DropdownMenuItem<String>(
-                      value: dropDownStringItem,
-                      child: Text(dropDownStringItem),
-                    );
-                  }).toList(),
-                  value: 'Low',
-                  style: TextStyle(color: Colors.black, fontSize: 16),
-                  onChanged: (value) {
-                    setState(() {});
-                  },
-                ),
-              ),
-
               Padding(
-                padding: EdgeInsets.only(top: 15.0, bottom: 15.0),
+                padding: const EdgeInsets.only(top: 15.0, bottom: 15.0),
                 child: TextField(
                   controller: titleController,
-                  onChanged: (value) {
-                    debugPrint('Something changed in Title Text Field');
-                  },
                   decoration: InputDecoration(
                     hintText: 'Title',
                     labelText: 'Title',
-
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.deepPurple),
+                      borderSide: const BorderSide(color: Colors.deepPurple),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.deepPurple),
+                      borderSide: const BorderSide(color: Colors.deepPurple),
                     ),
                   ),
                 ),
               ),
-
               Padding(
-                padding: EdgeInsets.only(top: 15.0, bottom: 15.0),
+                padding: const EdgeInsets.only(top: 15.0, bottom: 15.0),
                 child: TextField(
                   controller: descriptionController,
-                  onChanged: (value) {
-                    debugPrint('Something changed in Title Text Field');
-                  },
+                  maxLines: 4,
                   decoration: InputDecoration(
                     hintText: 'Description',
                     labelText: 'Description',
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.deepPurple),
+                      borderSide: const BorderSide(color: Colors.deepPurple),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.deepPurple),
+                      borderSide: const BorderSide(color: Colors.deepPurple),
                     ),
                   ),
                 ),
               ),
-
               Padding(
                 padding: const EdgeInsets.only(top: 15.0, bottom: 15.0),
                 child: Row(
                   children: [
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () {},
+                        onPressed: _save,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.deepPurple,
                           foregroundColor: Colors.white,
                         ),
-                        child: Text('Save'),
+                        child: const Text('Save'),
                       ),
                     ),
-                    SizedBox(width: 20),
+                    const SizedBox(width: 20),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () {},
+                        // Only allow deleting if we're editing an existing todo.
+                        onPressed: isEditing ? _delete : null,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.deepPurple,
                           foregroundColor: Colors.white,
                         ),
-                        child: Text('Delete'),
+                        child: const Text('Delete'),
                       ),
                     ),
                   ],
@@ -137,7 +135,46 @@ class TodoDetailsState extends State<TodoDetails> {
     );
   }
 
-  void navigatTodoList() {
-    Navigator.pop(context);
+  void _save() async {
+    final title = titleController.text.trim();
+    final description = descriptionController.text.trim();
+
+    if (title.isEmpty) {
+      _showSnackbar('Title cannot be empty');
+      return;
+    }
+
+    if (isEditing) {
+      // Update: keep the existing id, replace title/description.
+      final updatedTodo = widget.todo!.copyWith(
+        title: title,
+        description: description,
+      );
+      await databaseHelper.updateTodo(updatedTodo);
+    } else {
+      // Insert: brand-new todo, no id yet.
+      final newTodo = TodoModel(title: title, description: description);
+      await databaseHelper.insertTodo(newTodo);
+    }
+
+    if (mounted) {
+      // Pass 'true' back so the list screen knows to refresh.
+      Navigator.pop(context, true);
+    }
+  }
+
+  void _delete() async {
+    if (widget.todo?.id != null) {
+      await databaseHelper.deleteTodo(widget.todo!.id!);
+    }
+    if (mounted) {
+      Navigator.pop(context, true);
+    }
+  }
+
+  void _showSnackbar(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 }
